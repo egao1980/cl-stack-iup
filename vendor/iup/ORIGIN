@@ -1,0 +1,7 @@
+IUP 4.0.0 headers, unmodified.
+Source: https://github.com/gen2brain/iup-go
+Tag: iup/v0.40.0
+Commit: a03fb31e19da965695760da8c3fdab20c9bab319
+Path: iup/external/include/{iup.h,iupkey.h,iup_export.h} and iup/external/COPYRIGHT
+Licence: MIT (see COPYRIGHT).
+These files are the input of the binding generator (cl-stack-iup/generator). Do not edit them.

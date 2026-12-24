@@ -1,0 +1,174 @@
+(in-package #:cl-stack-iup/tests)
+
+;;; IUP itself, through public names only. Each test opens IUP, works and closes
+;;; it again on the thread that runs the suite, and destroys every handle it
+;;; made. Dialogs are mapped (native windows exist) and never shown, so no test
+;;; takes the focus. A display is required: Linux CI runs the suite under Xvfb.
+;;; On macOS the suite must run on the initial thread (cl-repo test does).
+
+(defun expected-driver ()
+  (let ((platform (iup:iup-platform)))
+    (cond ((prefix-p "windows-" platform) "Win32")
+          ((prefix-p "darwin-" platform) "Cocoa")
+          (t "GTK"))))
+
+(deftest open-and-close
+  (iup:call-with-iup-float-traps
+   (lambda ()
+     (ok (zerop (ffi:iup-is-opened)) "IUP is closed before the test")
+     (unwind-protect
+          (progn
+            (ok (eq t (iup:open-iup)) "open-iup returns T when it opened IUP")
+            (ok (= 1 (ffi:iup-is-opened)))
+            (ok (null (iup:open-iup)) "and NIL when IUP was open already")
+            (ok (equal "YES" (ffi:iup-get-global "UTF8MODE")) "open-iup turns UTF-8 strings on")
+            (ok (equal (expected-driver) (ffi:iup-get-global "DRIVER"))
+                "the driver is the platform's: Win32, Cocoa or GTK")
+            (when (equal "GTK" (expected-driver))
+              (ok (prefix-p "3." (ffi:iup-get-global "GTKVERSION")) "GTK 3 on Linux")))
+       (ok (eq t (iup:close-iup)) "close-iup returns T when it closed IUP"))
+     (ok (zerop (ffi:iup-is-opened)))
+     (ok (null (iup:close-iup)) "and NIL when IUP was not open")
+     (ok (eq t (iup:open-iup)) "IUP opens again after a close")
+     (ok (eq t (iup:close-iup))))))
+
+(deftest dialog-maps-and-attributes-read-back
+  (call-in-iup
+   (lambda ()
+     (let* ((label (create "label" "TITLE" "Name"))
+            (text (create "text"))
+            (button (create "button" "TITLE" "OK"))
+            (box (create "vbox"))
+            (dialog (create "dialog" "TITLE" "cl-stack-iup test"))
+            (button-attached t))
+       (unwind-protect
+            (progn
+              (ok (notany #'cffi:null-pointer-p (list label text button box dialog))
+                  "IupCreate returns a handle for label, text, button, vbox and dialog")
+              (ok (cffi:pointer-eq box (ffi:iup-append box label)) "IupAppend returns the parent")
+              (ffi:iup-append box text)
+              (ffi:iup-append box button)
+              (ok (cffi:pointer-eq dialog (ffi:iup-append dialog box)))
+              (ok (= 3 (ffi:iup-get-child-count box)))
+              (ok (= 1 (ffi:iup-get-child-count dialog)))
+              (ok (cffi:pointer-eq text (ffi:iup-get-child box 1)))
+              (ok (cffi:pointer-eq box (ffi:iup-get-parent text)))
+              (ok (equal "text" (ffi:iup-get-class-name text)))
+              (ok (cffi:null-pointer-p (iup:iup-attribute-pointer text "WID"))
+                  "no native control before the map")
+              (ok (eql 0 (ffi:iup-map dialog)) "IupMap returns IUP_NOERROR")
+              (ok (not (cffi:null-pointer-p (iup:iup-attribute-pointer text "WID")))
+                  "the text has a native control once mapped")
+              (ok (equal "NO" (ffi:iup-get-attribute dialog "VISIBLE"))
+                  "mapped, not shown: the test takes no focus")
+              (ok (equal "Name" (ffi:iup-get-attribute label "TITLE")))
+              (ok (equal "OK" (ffi:iup-get-attribute button "TITLE")))
+              (ok (equal "cl-stack-iup test" (ffi:iup-get-attribute dialog "TITLE")))
+              (set-attributes text "VALUE" "Привет, 日本語")
+              (ok (equal "Привет, 日本語" (ffi:iup-get-attribute text "VALUE"))
+                  "UTF-8 text round-trips through the native control")
+              (set-attributes text "VALUE" "")
+              (ok (member (ffi:iup-get-attribute text "VALUE") '(nil "") :test #'equal))
+              (ok (equal "YES" (ffi:iup-get-attribute button "ACTIVE")))
+              (set-attributes button "ACTIVE" "NO")
+              (ok (equal "NO" (ffi:iup-get-attribute button "ACTIVE")))
+              (ffi:iup-set-int box "GAP" 5)
+              (ok (= 5 (ffi:iup-get-int box "GAP")))
+              (ok (null (ffi:iup-get-attribute text "CL_STACK_IUP_NO_SUCH_ATTRIBUTE"))
+                  "an unset attribute reads as NIL")
+              (ffi:iup-detach button)
+              (setf button-attached nil)
+              (ok (= 2 (ffi:iup-get-child-count box)) "IupDetach removes the child")
+              (ok (cffi:null-pointer-p (ffi:iup-get-parent button))))
+         (unless button-attached
+           (ffi:iup-destroy button))
+         (ffi:iup-destroy dialog))))))
+
+(deftest array-constructor-takes-a-handle-array
+  (call-in-iup
+   (lambda ()
+     (let* ((one (create "label" "TITLE" "a"))
+            (two (create "label" "TITLE" "b"))
+            (box (iup:call-with-handle-array (list one two) #'ffi:iup-vboxv)))
+       (unwind-protect
+            (progn
+              (ok (not (cffi:null-pointer-p box)))
+              (ok (equal "vbox" (ffi:iup-get-class-name box)))
+              (ok (= 2 (ffi:iup-get-child-count box)))
+              (ok (cffi:pointer-eq one (ffi:iup-get-child box 0)))
+              (ok (cffi:pointer-eq two (ffi:iup-get-child box 1)))
+              (ok (equal '(:a :b)
+                         (multiple-value-list
+                          (iup:call-with-handle-array '() (lambda (array)
+                                                            (declare (ignore array))
+                                                            (values :a :b)))))
+                  "call-with-handle-array returns the function's values"))
+         (ffi:iup-destroy box))))))
+
+(deftest callback-is-called-with-its-handle
+  (call-in-iup
+   (lambda ()
+     (setf *messages* '() *timed-out* nil)
+     (let ((one (ffi:iup-create "user"))
+           (two (ffi:iup-create "user"))
+           (timer (make-watchdog 10000)))
+       (unwind-protect
+            (progn
+              (ok (cffi:null-pointer-p
+                   (ffi:iup-set-callback one "POSTMESSAGE_CB" (cffi:callback record-message)))
+                  "IupSetCallback returns the previous callback: none")
+              (ffi:iup-set-callback two "POSTMESSAGE_CB" (cffi:callback record-message))
+              (ok (cffi:pointer-eq (cffi:callback record-message)
+                                   (ffi:iup-get-callback two "POSTMESSAGE_CB")))
+              (ffi:iup-post-message two "second" 7 1.5d0 (cffi:null-pointer))
+              (ffi:iup-main-loop)
+              (ok (not *timed-out*) "the callback's IUP_CLOSE ended the loop, not the watchdog")
+              (ok (= 1 (length *messages*)) "one message, one call")
+              (destructuring-bind (&optional address text number real data thread) (first *messages*)
+                (ok (eql (cffi:pointer-address two) address)
+                    "the callback gets the handle the message was posted to")
+                (ok (equal "second" text))
+                (ok (eql 7 number))
+                (ok (eql 1.5d0 real))
+                (ok (eql 0 data))
+                (ok (eq (bordeaux-threads:current-thread) thread))))
+         (ffi:iup-destroy timer)
+         (ffi:iup-destroy one)
+         (ffi:iup-destroy two))))))
+
+(deftest wake-from-another-thread
+  (call-in-iup
+   (lambda ()
+     (setf *messages* '() *timed-out* nil)
+     (let* ((ui-thread (bordeaux-threads:current-thread))
+            (target (ffi:iup-create "user"))
+            (timer (make-watchdog 10000))
+            (started (get-internal-real-time))
+            (poster nil))
+       (unwind-protect
+            (progn
+              (ffi:iup-set-callback target "POSTMESSAGE_CB" (cffi:callback record-message))
+              (setf poster
+                    (bordeaux-threads:make-thread
+                     (lambda ()
+                       (sleep 0.3)
+                       (ffi:iup-post-message target "wake" 42 2.5d0 (cffi:make-pointer 99)))
+                     :name "cl-stack-iup-test-poster"))
+              ;; Blocks in the toolkit until the other thread's message arrives.
+              (ffi:iup-main-loop)
+              (bordeaux-threads:join-thread poster)
+              (ok (not *timed-out*) "the posted message woke the loop, not the watchdog")
+              (ok (>= (- (get-internal-real-time) started)
+                      (* 0.2 internal-time-units-per-second))
+                  "the loop was blocked until the message came")
+              (ok (= 1 (length *messages*)))
+              (destructuring-bind (&optional address text number real data thread) (first *messages*)
+                (ok (eql (cffi:pointer-address target) address))
+                (ok (equal "wake" text))
+                (ok (eql 42 number))
+                (ok (eql 2.5d0 real))
+                (ok (eql 99 data))
+                (ok (eq ui-thread thread) "POSTMESSAGE_CB ran on the thread that runs the loop")
+                (ok (not (eq poster thread)))))
+         (ffi:iup-destroy timer)
+         (ffi:iup-destroy target))))))

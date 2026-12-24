@@ -1,0 +1,111 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: cl-stack-iup-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SBCL_VERSION: 2.6.7
+  ROSWELL_VERSION: "26.02.116"
+  # The pinned commit lives in scripts/build-iup.{sh,ps1}.
+  IUP_VERSION: "4.0.0"
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  # macOS: self-hosted first, hosted when the Mac is away or for a fork's pull
+  # request (cl-repository#253, #255). Rules: cl-repository
+  # .github/actions/macos-runner.
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      map: ${{ steps.mac.outputs.map }}
+    steps:
+      - id: mac
+        uses: egao1980/cl-repository/.github/actions/macos-runner@main
+        with:
+          mode: ${{ vars.SELF_HOSTED_MACOS }}
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform_os: linux
+            platform_arch: amd64
+          - os: ubuntu-24.04-arm
+            platform_os: linux
+            platform_arch: arm64
+          - os: macos-latest
+            platform_os: darwin
+            platform_arch: arm64
+          - os: windows-latest
+            platform_os: windows
+            platform_arch: amd64
+
+    needs: route
+    runs-on: ${{ fromJSON(needs.route.outputs.map)[matrix.os] || matrix.os }}
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install build deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git pkg-config libgtk-3-dev xvfb
+
+      - name: Install build deps (macOS)
+        if: runner.os == 'macOS'
+        run: brew install cmake || true
+
+      - name: Build IUP shared library (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          chmod +x scripts/build-iup.sh
+          ./scripts/build-iup.sh
+
+      - name: Build IUP shared library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/build-iup.ps1
+
+      # The GUI tests need a display and are never skipped: on Linux every
+      # later step of this job sees this Xvfb through DISPLAY.
+      - name: Start Xvfb (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          nohup Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          for _ in $(seq 1 50); do
+            [ -e /tmp/.X11-unix/X99 ] && exit 0
+            sleep 0.2
+          done
+          echo "Xvfb did not start" >&2
+          cat /tmp/xvfb.log >&2
+          exit 1
+
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+        with:
+          sbcl-version: ${{ env.SBCL_VERSION }}
+          roswell-version: ${{ env.ROSWELL_VERSION }}
+
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: install
+          system: cl-stack-iup
+
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: test
+          system: cl-stack-iup
