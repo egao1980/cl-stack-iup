@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.1` |
-| Version | `4.0.0.1`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.2` |
+| Version | `4.0.0.2`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
@@ -35,6 +35,11 @@ The source is built with the patches in `patches/` applied (same MIT licence):
 
 - `0001-gtk-set-log-writer-once.patch`: the GTK driver set GLib's log writer on every `IupOpen`,
   and GLib aborts the process the second time, so IUP could not be opened again after `IupClose`.
+- `0002-cocoa-table-autosize-ticket.patch`: the Cocoa table queued its column auto-size on the main
+  dispatch queue and never cancelled it, so a table unmapped or destroyed before the loop ran was
+  written through later (a memory fault at 0x38).
+- `0003-cocoa-setfocus-keeps-hidden-window-hidden.patch`: the Cocoa `IupSetFocus` ordered the
+  window front, which showed a dialog that was mapped and never shown.
 
 ## What is built
 

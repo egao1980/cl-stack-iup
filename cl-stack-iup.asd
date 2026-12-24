@@ -1,5 +1,5 @@
 (defsystem "cl-stack-iup"
-  :version "4.0.0.1"
+  :version "4.0.0.2"
   :description "IUP 4 natives (Win32, Cocoa, GTK3) built from source and a generated CFFI binding for cl-stack UI backends"
   :author "Nikolai Matiushev"
   :license "MIT"
