@@ -1,0 +1,21 @@
+diff --git a/iup/external/src/cocoa/iupcocoa_focus.m b/iup/external/src/cocoa/iupcocoa_focus.m
+index 9fb2d6b..4932306 100644
+--- a/iup/external/src/cocoa/iupcocoa_focus.m
++++ b/iup/external/src/cocoa/iupcocoa_focus.m
+@@ -74,6 +74,16 @@ static void cocoaSetFocus(Ihandle* ih)
+ 
+   if (target_window && view_to_focus)
+   {
++    /* A window that is not on screen stays there and nothing gets the focus:
++       IupSetFocus does not show a dialog on the other drivers. The view becomes
++       the initial first responder of the window. */
++    if (![target_window isVisible])
++    {
++      if ([view_to_focus acceptsFirstResponder])
++        [target_window setInitialFirstResponder:view_to_focus];
++      return;
++    }
++
+     BOOL is_key = [target_window isKeyWindow];
+     if (!is_key)
+     {

@@ -84,6 +84,46 @@
            (ffi:iup-destroy button))
          (ffi:iup-destroy dialog))))))
 
+(deftest unmapped-table-leaves-nothing-behind
+  ;; Cocoa queued the table's column auto-size for the next turn of the loop and
+  ;; did not cancel it: the block then wrote through the unmapped table (a
+  ;; memory fault at 0x38). patches/0002.
+  (call-in-iup
+   (lambda ()
+     (let* ((table (create "table" "NUMCOL" "2" "NUMLIN" "1"))
+            (dialog (create "dialog" "TITLE" "cl-stack-iup test")))
+       (unwind-protect
+            (progn
+              (ffi:iup-append dialog table)
+              (ok (eql 0 (ffi:iup-map dialog)))
+              (ffi:iup-unmap dialog)
+              (ok (cffi:null-pointer-p (iup:iup-attribute-pointer table "WID"))
+                  "the table has no native control after IupUnmap")
+              (ok (handler-case (progn (dotimes (i 5) (ffi:iup-loop-step)) t)
+                    (error () nil))
+                  "the loop runs what the table queued without touching it")
+              (ok (eql 0 (ffi:iup-map dialog)) "and the table maps again")
+              (ok (handler-case (progn (dotimes (i 5) (ffi:iup-loop-step)) t)
+                    (error () nil))))
+         (ffi:iup-destroy dialog))))))
+
+(deftest set-focus-does-not-show-a-mapped-dialog
+  ;; Cocoa's IupSetFocus ordered the window front, so a dialog that was mapped
+  ;; and never shown appeared (and got RESIZE_CB and FOCUS_CB). patches/0003.
+  (call-in-iup
+   (lambda ()
+     (let* ((text (create "text"))
+            (dialog (create "dialog" "TITLE" "cl-stack-iup test")))
+       (unwind-protect
+            (progn
+              (ffi:iup-append dialog text)
+              (ok (eql 0 (ffi:iup-map dialog)))
+              (ffi:iup-set-focus text)
+              (dotimes (i 5) (ffi:iup-loop-step))
+              (ok (equal "NO" (ffi:iup-get-attribute dialog "VISIBLE"))
+                  "mapped, focused, still not shown"))
+         (ffi:iup-destroy dialog))))))
+
 (deftest array-constructor-takes-a-handle-array
   (call-in-iup
    (lambda ()
