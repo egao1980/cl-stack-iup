@@ -65,6 +65,15 @@ if (Test-Path (Join-Path $Checkout "iup\libs")) {
   throw "iup/libs (prebuilt binaries) is in the checkout: the sparse fetch failed"
 }
 
+# Our patches to the pinned source (patches/*.patch, in name order), so every
+# platform builds the same tree. A patch already applied is left alone.
+foreach ($patch in @(Get-ChildItem -File -Filter '*.patch' -Path (Join-Path $Root 'patches') -ErrorAction SilentlyContinue | Sort-Object Name)) {
+  & git -C $Checkout apply --reverse --check $patch.FullName 2>$null
+  if ($LASTEXITCODE -eq 0) { continue }
+  Write-Host "==> apply $($patch.Name)"
+  Invoke-Native git @("-C", $Checkout, "apply", $patch.FullName)
+}
+
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 if (Test-Path $vswhere) {
   $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `

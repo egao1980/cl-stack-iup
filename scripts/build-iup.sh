@@ -72,6 +72,17 @@ if [[ -e "$CHECKOUT/iup/libs" ]]; then
   exit 1
 fi
 
+# Our patches to the pinned source (patches/*.patch, in name order), so every
+# platform builds the same tree. A patch already applied is left alone.
+for patch in "$ROOT"/patches/*.patch; do
+  [[ -e "$patch" ]] || continue
+  if git -C "$CHECKOUT" apply --reverse --check "$patch" 2>/dev/null; then
+    continue
+  fi
+  echo "==> apply $(basename "$patch")"
+  git -C "$CHECKOUT" apply "$patch"
+done
+
 cmake_platform=()
 if [[ "$os" == "darwin" ]]; then
   cmake_platform=(-DCMAKE_OSX_ARCHITECTURES=arm64)
@@ -97,10 +108,10 @@ cmake --build "$BUILD" --config Release -j"$JOBS"
 # install name), not the symlink chain CMake leaves.
 if [[ "$os" == "linux" ]]; then
   staged="libiup.so.4"
-  built="$(find "$BUILD" -type f -name 'libiup.so*' | head -1)"
+  built="$(find "$BUILD" -type f -name 'libiup.so*' -print -quit)"
 else
   staged="libiup.4.dylib"
-  built="$(find "$BUILD" -type f -name 'libiup*.dylib' | head -1)"
+  built="$(find "$BUILD" -type f -name 'libiup*.dylib' -print -quit)"
 fi
 if [[ -z "$built" ]]; then
   echo "the IUP shared library was not found under $BUILD" >&2
@@ -119,9 +130,14 @@ if [[ "$os" == "linux" ]]; then
       exit 1
     fi
   fi
-  if command -v nm >/dev/null && ! nm -D --defined-only "$OUT/$staged" | grep -q ' IupVersion$'; then
-    echo "$staged does not export IupVersion" >&2
-    exit 1
+  # The symbol list goes to a variable first: `nm | grep -q` under pipefail
+  # fails with a broken pipe when grep leaves at the first match.
+  if command -v nm >/dev/null; then
+    symbols="$(nm -D --defined-only "$OUT/$staged")"
+    if ! grep -q ' IupVersion$' <<<"$symbols"; then
+      echo "$staged does not export IupVersion" >&2
+      exit 1
+    fi
   fi
 else
   if command -v install_name_tool >/dev/null; then
@@ -131,9 +147,12 @@ else
   if command -v codesign >/dev/null; then
     codesign --force --sign - "$OUT/$staged"
   fi
-  if command -v nm >/dev/null && ! nm -gU "$OUT/$staged" | grep -q ' _IupVersion$'; then
-    echo "$staged does not export IupVersion" >&2
-    exit 1
+  if command -v nm >/dev/null; then
+    symbols="$(nm -gU "$OUT/$staged")"
+    if ! grep -q ' _IupVersion$' <<<"$symbols"; then
+      echo "$staged does not export IupVersion" >&2
+      exit 1
+    fi
   fi
 fi
 
