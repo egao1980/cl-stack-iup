@@ -1,37 +1,6 @@
-;;; The contract (docs/capabilities/ui.md, "cl-stack-iup contract") fixes these
-;;; export lists. The CL-STACK-IUP.FFI form below is a placeholder: it exports
-;;; only the names the tests read. The generated src/bindings.lisp owns the
-;;; full export list of that package.
-
-(defpackage #:cl-stack-iup.ffi
-  (:use)
-  (:documentation "Generated IUP 4 bindings: one function per fixed-arity IUP_API prototype of iup.h, and its integer constants. Never edited by hand.")
-  (:export #:iup-bindings
-           #:iup-header-version
-           #:iup-version
-           #:iup-version-number
-           #:iup-is-opened
-           #:iup-main-loop
-           #:iup-loop-step
-           #:iup-exit-loop
-           #:iup-post-message
-           #:iup-create
-           #:iup-destroy
-           #:iup-detach
-           #:iup-append
-           #:iup-get-child
-           #:iup-get-child-count
-           #:iup-get-parent
-           #:iup-get-class-name
-           #:iup-map
-           #:iup-set-str-attribute
-           #:iup-get-attribute
-           #:iup-set-int
-           #:iup-get-int
-           #:iup-get-global
-           #:iup-set-callback
-           #:iup-get-callback
-           #:iup-vboxv))
+;;; The contract (docs/capabilities/ui.md, "cl-stack-iup contract") fixes this
+;;; export list. The package CL-STACK-IUP.FFI is defined by the generated
+;;; src/bindings.lisp, which owns its export list.
 
 (defpackage #:cl-stack-iup
   (:use #:cl)
