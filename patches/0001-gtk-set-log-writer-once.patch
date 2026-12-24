@@ -1,0 +1,21 @@
+diff --git a/iup/external/src/gtk/iupgtk_open.c b/iup/external/src/gtk/iupgtk_open.c
+index 3fb157c..f32c613 100644
+--- a/iup/external/src/gtk/iupgtk_open.c
++++ b/iup/external/src/gtk/iupgtk_open.c
+@@ -716,7 +716,15 @@ IUP_SDK_API int iupdrvOpen(int* argc, char*** argv)
+   setlocale(LC_NUMERIC, "C");
+ 
+ #if GTK_CHECK_VERSION(3, 0, 0) && GLIB_CHECK_VERSION(2, 50, 0)
+-  g_log_set_writer_func(gtkLogWriter, NULL, NULL);
++  {
++    /* GLib aborts when the writer is set twice; IupOpen may run again after IupClose. */
++    static int log_writer_set = 0;
++    if (!log_writer_set)
++    {
++      g_log_set_writer_func(gtkLogWriter, NULL, NULL);
++      log_writer_set = 1;
++    }
++  }
+ #endif
+ 
+ #if defined(IUPGTK_DEBUG)

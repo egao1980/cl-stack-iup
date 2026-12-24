@@ -31,6 +31,11 @@ IUP is MIT: Copyright (C) 1994-2025 Tecgraf/PUC-Rio. Copyright (C) 2022-2026 gen
 The build scripts fetch that commit with git and build it with CMake. The prebuilt binaries in
 `iup/libs/` of that repository are never fetched, used or run.
 
+The source is built with the patches in `patches/` applied (same MIT licence):
+
+- `0001-gtk-set-log-writer-once.patch`: the GTK driver set GLib's log writer on every `IupOpen`,
+  and GLib aborts the process the second time, so IUP could not be opened again after `IupClose`.
+
 ## What is built
 
 The core `iup` library only (no `iupctrl`, `iupgl`, `iupweb`, `iupplot`, `iupmedia`), shared, Release.
