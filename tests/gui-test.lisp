@@ -107,6 +107,63 @@
                     (error () nil))))
          (ffi:iup-destroy dialog))))))
 
+(deftest tabs-move-to-another-parent
+  ;; Cocoa kept each page's pointer to its released container; the next map sent
+  ;; messages to those of the later pages (a memory fault, not every time).
+  ;; patches/0004. Pages come and go, while the tabs are mapped and while not.
+  (call-in-iup
+   (lambda ()
+     (let* ((tabs (create "tabs"))
+            (boxes (list (create "vbox") (create "vbox")))
+            (dialog (create "dialog" "TITLE" "cl-stack-iup test")))
+       (labels ((count-is (count what)
+                  (ok (eql count (ffi:iup-get-child-count tabs)) what))
+                (add-page ()
+                  (let ((page (create "vbox")))
+                    (ffi:iup-append page (create "label" "TITLE" "page"))
+                    (ffi:iup-append tabs page)
+                    page))
+                (drop-page (position)
+                  (ffi:iup-destroy (ffi:iup-get-child tabs position)))
+                (runs-p (function)
+                  (handler-case (progn (funcall function) t)
+                    (error () nil)))
+                (move (box)
+                  (ffi:iup-detach tabs)
+                  (ffi:iup-append box tabs)
+                  (ffi:iup-map tabs)))
+         (unwind-protect
+              (let ((outer (create "vbox")))
+                (dolist (box boxes) (ffi:iup-append outer box))
+                (ffi:iup-append dialog outer)
+                (dotimes (i 3) (add-page))
+                (ffi:iup-append (first boxes) tabs)
+                (ok (eql 0 (ffi:iup-map dialog)))
+                (ok (runs-p (lambda () (move (second boxes)))) "moved")
+                (ok (runs-p (lambda () (ffi:iup-map (add-page)))) "a page added while mapped")
+                (count-is 4 "four pages")
+                (ok (runs-p (lambda () (move (first boxes)))) "moved back")
+                (ok (runs-p (lambda () (drop-page 1))) "a page removed while mapped")
+                (count-is 3 "three pages")
+                  (ok (runs-p (lambda ()
+                                (dotimes (i 6)
+                                  (move (nth (mod i 2) boxes)))))
+                      "moved to and fro")
+                (ok (runs-p (lambda ()
+                              (ffi:iup-detach tabs)
+                              (drop-page 0)
+                              (add-page)
+                              (add-page)
+                              (ffi:iup-append (second boxes) tabs)
+                              (ffi:iup-map tabs)))
+                    "moved, with pages removed and added while it is in no parent")
+                (count-is 4 "four pages")
+                (ok (runs-p (lambda ()
+                              (set-attributes tabs "VALUEPOS" "3")
+                              (dotimes (i 5) (ffi:iup-loop-step)))))
+                (ok (equal "3" (ffi:iup-get-attribute tabs "VALUEPOS")) "the last page can be chosen"))
+           (ffi:iup-destroy dialog)))))))
+
 (deftest set-focus-does-not-show-a-mapped-dialog
   ;; Cocoa's IupSetFocus ordered the window front, so a dialog that was mapped
   ;; and never shown appeared (and got RESIZE_CB and FOCUS_CB). patches/0003.
