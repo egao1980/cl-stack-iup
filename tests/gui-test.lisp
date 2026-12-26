@@ -107,33 +107,10 @@
                     (error () nil))))
          (ffi:iup-destroy dialog))))))
 
-(deftest tabs-map-again-after-an-unmap
-  ;; Cocoa kept each page's pointer to its released container; the next map sent
-  ;; messages to those of the later pages (a memory fault). patches/0004.
-  (call-in-iup
-   (lambda ()
-     (let ((tabs (create "tabs"))
-           (dialog (create "dialog" "TITLE" "cl-stack-iup test")))
-       (unwind-protect
-            (progn
-              (dotimes (i 3)
-                (let ((page (create "vbox")))
-                  (ffi:iup-append page (create "label" "TITLE" "page"))
-                  (ffi:iup-append tabs page)))
-              (ffi:iup-append dialog tabs)
-              (ok (eql 0 (ffi:iup-map dialog)))
-              (dotimes (i 3)
-                (ffi:iup-unmap dialog)
-                (ok (handler-case (eql 0 (ffi:iup-map dialog))
-                      (error () nil))
-                    "the tabs map again"))
-              (ok (handler-case (progn (dotimes (i 5) (ffi:iup-loop-step)) t)
-                    (error () nil))))
-         (ffi:iup-destroy dialog))))))
-
 (deftest tabs-move-to-another-parent
-  ;; The same fault, met by a program that moves the tabs; pages come and go
-  ;; between the moves, while the tabs are mapped and while they are not.
+  ;; Cocoa kept each page's pointer to its released container; the next map sent
+  ;; messages to those of the later pages (a memory fault, not every time).
+  ;; patches/0004. Pages come and go, while the tabs are mapped and while not.
   (call-in-iup
    (lambda ()
      (let* ((tabs (create "tabs"))
@@ -168,6 +145,10 @@
                 (ok (runs-p (lambda () (move (first boxes)))) "moved back")
                 (ok (runs-p (lambda () (drop-page 1))) "a page removed while mapped")
                 (count-is 3 "three pages")
+                  (ok (runs-p (lambda ()
+                                (dotimes (i 6)
+                                  (move (nth (mod i 2) boxes)))))
+                      "moved to and fro")
                 (ok (runs-p (lambda ()
                               (ffi:iup-detach tabs)
                               (drop-page 0)
