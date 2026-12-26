@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.2` |
-| Version | `4.0.0.2`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.3` |
+| Version | `4.0.0.3`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
@@ -31,7 +31,8 @@ IUP is MIT: Copyright (C) 1994-2025 Tecgraf/PUC-Rio. Copyright (C) 2022-2026 gen
 The build scripts fetch that commit with git and build it with CMake. The prebuilt binaries in
 `iup/libs/` of that repository are never fetched, used or run.
 
-The source is built with the patches in `patches/` applied (same MIT licence):
+The libraries here are an altered IUP: the source is built with the patches in `patches/` applied
+(same MIT licence). Report a fault here first, not to the authors of IUP.
 
 - `0001-gtk-set-log-writer-once.patch`: the GTK driver set GLib's log writer on every `IupOpen`,
   and GLib aborts the process the second time, so IUP could not be opened again after `IupClose`.
@@ -40,6 +41,9 @@ The source is built with the patches in `patches/` applied (same MIT licence):
   written through later (a memory fault at 0x38).
 - `0003-cocoa-setfocus-keeps-hidden-window-hidden.patch`: the Cocoa `IupSetFocus` ordered the
   window front, which showed a dialog that was mapped and never shown.
+- `0004-cocoa-tabs-remap-stale-containers.patch`: the Cocoa tabs kept each page's pointer to its
+  container after an unmap had released it, so tabs with two pages or more faulted when they were
+  mapped again, as when they move to another parent.
 
 ## What is built
 
