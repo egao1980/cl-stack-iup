@@ -25,9 +25,13 @@
   (parameters '() :type list :read-only t))
 
 (defstruct header
-  "What the generator takes from a header, each list in header order."
+  "What the generator takes from the headers, each list in header order."
   (version nil)
   (constants '() :type list)
+  ;; Function-like macros of one bit operation: (C name, LOGIOR or LOGAND, integer).
+  (bit-macros '() :type list)
+  ;; Key codes made by a bit macro: C name -> the macro's C name.
+  (modified-keys '() :type list)
   (prototypes '() :type list)
   (pointer-typedefs '() :type list)
   (variadic-count 0 :type (integer 0)))
@@ -124,9 +128,21 @@ u and l suffixes), or NIL when TOKEN is not one."
          (every (lambda (char) (digit-char-p char radix)) (subseq digits start))
          (parse-integer digits :start start :radix radix))))
 
+(defun character-literal (token)
+  "The code of the C character literal TOKEN, or NIL when TOKEN is not one."
+  (let ((end (1- (length token))))
+    (when (and (<= 2 end) (char= #\' (char token 0) (char token end)))
+      (cond ((= end 2) (char-code (char token 1)))
+            ((and (= end 3) (char= #\\ (char token 1)))
+             (case (char token 2)
+               (#\b 8) (#\t 9) (#\n 10) (#\r 13)
+               ((#\\ #\' #\") (char-code (char token 2)))
+               (t (error "Unknown escape in the character literal ~A." token))))
+            (t (error "Cannot read the character literal ~A." token))))))
+
 (defun integer-value (tokens constants)
-  "The integer TOKENS stand for, or NIL: a literal with an optional sign and
-parentheses, or the name of a constant already in CONSTANTS."
+  "The integer TOKENS stand for, or NIL: an integer or character literal with an
+optional sign and parentheses, or the name of a constant already in CONSTANTS."
   (loop while (and (cddr tokens)
                    (string= "(" (first tokens))
                    (string= ")" (first (last tokens))))
@@ -138,10 +154,40 @@ parentheses, or the name of a constant already in CONSTANTS."
     (when (and tokens (null (rest tokens)))
       (let* ((token (first tokens))
              (value (or (integer-literal token)
+                        (character-literal token)
                         (and (= sign 1) (cdr (assoc token constants :test #'string=))))))
         (and value (* sign value))))))
 
+(defun as-int (value)
+  "The 32 bits of VALUE as a C int: what IUP passes a key code as."
+  (if (logbitp 31 value) (- value (expt 2 32)) value))
+
 ;;; --- preprocessor lines ---
+
+(defun read-bit-macro (name tokens header)
+  "Record the function-like macro NAME when TOKENS, its parameter and body, are
+(p) ((p) | N) or (p) ((p) & N): the constant is N. Any other macro is left out."
+  (destructuring-bind (&optional open parameter close &rest body) tokens
+    (when (and (equal "(" open) (equal ")" close) (= 7 (length body)))
+      (destructuring-bind (outer inner use inner-close operator literal outer-close) body
+        (let ((function (cdr (assoc operator '(("|" . logior) ("&" . logand)) :test #'string=)))
+              (value (integer-literal literal)))
+          (when (and function
+                     value
+                     (equal (list outer inner use inner-close outer-close)
+                            (list "(" "(" parameter ")" ")")))
+            (add-constant name (as-int value) header)
+            (push (list name function (as-int value)) (header-bit-macros header))))))))
+
+(defun read-modified-key (name tokens header)
+  "Record NAME when TOKENS are a bit macro applied to a constant, as in
+iup_XkeyShift(K_HOME). -> true when they are."
+  (destructuring-bind (&optional function mask)
+      (rest (assoc (first tokens) (header-bit-macros header) :test #'string=))
+    (let ((key (and function (integer-value (rest tokens) (header-constants header)))))
+      (when key
+        (add-constant name (funcall function key mask) header)
+        (push (cons name (first tokens)) (header-modified-keys header))))))
 
 (defun read-define (line header)
   "Record what the #define of LINE (the text after the #) gives: the version,
@@ -154,17 +200,20 @@ an integer constant, or nothing."
              (name (subseq rest 0 name-end))
              (function-like-p (and (< name-end (length rest)) (char= #\( (char rest name-end))))
              (body (tokenize (subseq rest name-end))))
-        (unless (or function-like-p (zerop name-end) (null body))
-          (let ((value (integer-value body (header-constants header))))
-            (cond (value (add-constant name value header))
-                  ((and (string= name "IUP_VERSION")
-                        (null (rest body))
-                        (char= #\" (char (first body) 0)))
-                   (setf (header-version header) (string-trim "\"" (first body)))))))))))
+        (cond ((or (zerop name-end) (null body)))
+              (function-like-p (read-bit-macro name body header))
+              ((read-modified-key name body header))
+              (t
+               (let ((value (integer-value body (header-constants header))))
+                 (cond (value (add-constant name value header))
+                       ((and (string= name "IUP_VERSION")
+                             (null (rest body))
+                             (char= #\" (char (first body) 0)))
+                        (setf (header-version header) (string-trim "\"" (first body))))))))))))
 
 (defun add-constant (name value header)
   (when (assoc name (header-constants header) :test #'string=)
-    (error "iup.h defines the constant ~A twice." name))
+    (error "The headers define the constant ~A twice." name))
   (setf (header-constants header)
         (append (header-constants header) (list (cons name value)))))
 
@@ -252,13 +301,11 @@ an integer constant, or nothing."
                (error "An enum without its closing brace:~%  ~{~A~^ ~}" tokens))
              (read-enum (subseq tokens (+ enum 2) close) header))))))
 
-(defun read-header (include-directory)
-  "The HEADER of iup.h in INCLUDE-DIRECTORY. #include is not followed."
-  (let* ((file (merge-pathnames "iup.h" (uiop:ensure-directory-pathname include-directory)))
-         (text (strip-comments (uiop:read-file-string file :external-format :latin-1)))
-         (header (make-header))
-         (pending '())
-         (directive nil))
+(defun read-header-file (file header)
+  "Add what FILE declares to HEADER. #include is not followed."
+  (let ((text (strip-comments (uiop:read-file-string file :external-format :latin-1)))
+        (pending '())
+        (directive nil))
     (dolist (line (uiop:split-string text :separator '(#\Newline)))
       (let* ((trimmed (string-trim '(#\Space #\Tab) line))
              (continued-p (and (plusp (length trimmed))
@@ -278,7 +325,17 @@ an integer constant, or nothing."
                  (cond ((string= token ";")
                         (read-statement (nreverse pending) header)
                         (setf pending '()))
-                       (t (push token pending))))))))
-    (unless (header-version header)
-      (error "~A has no #define IUP_VERSION \"...\"." file))
-    header))
+                       (t (push token pending))))))))))
+
+(defun read-header (include-directory)
+  "The HEADER of iup.h in INCLUDE-DIRECTORY and, where they are there too, of
+iupkey.h and iupdraw.h."
+  (flet ((file (name)
+           (merge-pathnames name (uiop:ensure-directory-pathname include-directory))))
+    (let ((header (make-header)))
+      (read-header-file (file "iup.h") header)
+      (unless (header-version header)
+        (error "~A has no #define IUP_VERSION \"...\"." (file "iup.h")))
+      (dolist (name '("iupkey.h" "iupdraw.h") header)
+        (when (probe-file (file name))
+          (read-header-file (file name) header))))))

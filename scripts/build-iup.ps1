@@ -139,9 +139,14 @@ if (Get-Command dumpbin -ErrorAction SilentlyContinue) {
     throw "$Staged imports the C runtime ($(($runtime | ForEach-Object { $_.Trim() }) -join ', ')): the static CRT flag was not applied"
   }
   $exports = & dumpbin /nologo /exports (Join-Path $Out $Staged)
-  if (-not ($exports | Where-Object { $_ -match '\sIupVersion\s*$' })) {
-    throw "$Staged does not export IupVersion"
+  # Every function the vendored headers declare must be there.
+  $exported = @($exports | ForEach-Object { if ($_ -match '\s(Iup\w+)\s*$') { $matches[1] } })
+  $declared = foreach ($header in 'iup.h', 'iupdraw.h') {
+    Get-Content (Join-Path $Root "vendor\iup\include\$header") |
+      ForEach-Object { if ($_ -match '^IUP_API .*[ *](Iup\w+)\s*\(') { $matches[1] } }
   }
+  $missing = @($declared | Where-Object { $_ -notin $exported })
+  if ($missing) { throw "$Staged does not export $($missing -join ' ')" }
 }
 
 Write-Host "==> staged:"

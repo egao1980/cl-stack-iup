@@ -16,11 +16,14 @@
   (directory (merge-pathnames "**/*.lisp" (system-file "src/"))))
 
 (deftest vendored-header-is-the-pinned-one
-  (let ((prototypes (header-prototypes)))
+  (let ((prototypes (header-prototypes '("iup.h"))))
     (ok (= 247 (length prototypes)) "iup.h of IUP 4.0.0 declares 247 IUP_API functions")
-    (ok (= 22 (length (variadic-c-names))) "22 of them are variadic")
-    (ok (= 225 (length (fixed-c-names))))
-    (ok (= 247 (length (remove-duplicates (mapcar #'car prototypes) :test #'string=)))
+    (ok (= 22 (length (variadic-c-names '("iup.h")))) "22 of them are variadic")
+    (ok (= 225 (length (fixed-c-names '("iup.h")))))
+    (ok (= 65 (length (fixed-c-names '("iupdraw.h")))) "iupdraw.h declares 65, none variadic")
+    (ok (null (variadic-c-names '("iupdraw.h"))))
+    (ok (= 490 (length (key-c-names))) "iupkey.h defines 490 key codes")
+    (ok (= 312 (length (remove-duplicates (mapcar #'car (header-prototypes)) :test #'string=)))
         "no name is declared twice")
     (ok (member "IupVbox" (variadic-c-names) :test #'string=))
     (ok (member "IupSetfAttribute" (variadic-c-names) :test #'string=))
@@ -110,6 +113,74 @@
   (ok (= +callback-default+ (symbol-value (ffi-symbol "+IUP-DEFAULT+"))))
   (ok (= +callback-close+ (symbol-value (ffi-symbol "+IUP-CLOSE+")))))
 
+(deftest-parametrize key-codes-follow-the-naming-rule
+    ((c-name lisp-name value)
+     ;; The key itself.
+     ("K_a" "+K-A+" 97)
+     ("K_SP" "+K-SP+" 32)
+     ("K_quotedbl" "+K-QUOTEDBL+" 34)
+     ("K_apostrophe" "+K-APOSTROPHE+" 39)
+     ("K_backslash" "+K-BACKSLASH+" 92)
+     ("K_0" "+K-0+" 48)
+     ("K_BS" "+K-BS+" 8)
+     ("K_TAB" "+K-TAB+" 9)
+     ("K_CR" "+K-CR+" 13)
+     ("K_quoteleft" "+K-QUOTELEFT+" 96)
+     ("K_F5" "+K-F5+" #xFFC2)
+     ("K_Print" "+K-PRINT+" #xFF61)
+     ("K_LSHIFT" "+K-LSHIFT+" #xFFE1)
+     ("K_KP_HOME" "+K-KP-HOME+" #xFF95)
+     ("K_ccedilla" "+K-CCEDILLA+" #xE7)
+     ;; The upper-case one of two names that differ only in case.
+     ("K_A" "+K-UPPER-A+" 65)
+     ("K_S" "+K-UPPER-S+" 83)
+     ("K_Ccedilla" "+K-UPPER-CCEDILLA+" #xC7)
+     ;; A modifier, by the macro that makes the code.
+     ("K_sHOME" "+K-SHIFT-HOME+" #x1000FF50)
+     ("K_cR" "+K-CTRL-R+" #x20000052)
+     ("K_c1" "+K-CTRL-1+" #x20000031)
+     ("K_cCcedilla" "+K-CTRL-CCEDILLA+" #x200000C7)
+     ("K_mF4" "+K-ALT-F4+" #x4000FFC1)
+     ;; Sys sets the sign bit: the value is the int a K_ANY callback gets.
+     ("K_yQ" "+K-SYS-Q+" -2147483567))
+  (let ((symbol (ffi-symbol lisp-name)))
+    (ok (member c-name (key-c-names) :test #'string=) (format nil "iupkey.h defines ~A" c-name))
+    (ok (and symbol (constantp symbol) (eql value (symbol-value symbol)))
+        (format nil "~A is ~A, ~D" c-name lisp-name value))))
+
+(deftest every-key-code-has-its-own-constant
+  (let ((keys '()))
+    (do-external-symbols (symbol '#:cl-stack-iup.ffi)
+      (when (prefix-p "+K-" (symbol-name symbol))
+        (push symbol keys)))
+    (ok (= (length (key-c-names)) (length keys)))
+    (ok (every (lambda (key) (typep (symbol-value key) '(signed-byte 32))) keys)
+        "each fits the int IUP passes")))
+
+(deftest modifier-masks-work-on-key-codes
+  (flet ((value (name) (symbol-value (ffi-symbol name))))
+    (ok (= (value "+K-CTRL-A+") (logior (value "+IUP-XKEY-CTRL+") (value "+K-UPPER-A+"))))
+    (ok (= (value "+K-SYS-Q+") (logior (value "+IUP-XKEY-SYS+") (value "+K-UPPER-Q+"))))
+    (ok (= (value "+K-F4+") (logand (value "+IUP-XKEY-BASE+") (value "+K-SYS-F4+"))))
+    (ok (logtest (value "+IUP-XKEY-ALT+") (value "+K-ALT-F4+")))
+    (ok (logtest (value "+IUP-XKEY-SYS+") (value "+K-SYS-F4+")))
+    (ok (not (logtest (value "+IUP-XKEY-SYS+") (value "+K-SHIFT-F4+"))))
+    (ok (= #x10000000 (value "+IUP-XKEY-SHIFT+")))))
+
+(deftest drawing-interface-is-bound
+  (loop for (c-name lisp-name)
+          in '(("IupDrawBegin" "IUP-DRAW-BEGIN")
+               ("IupDrawSetClipRoundedRect" "IUP-DRAW-SET-CLIP-ROUNDED-RECT")
+               ("IupDrawPathMoveToF" "IUP-DRAW-PATH-MOVE-TO-F")
+               ("IupDrawSetSourceLinearGradient" "IUP-DRAW-SET-SOURCE-LINEAR-GRADIENT")
+               ("IupDrawGetImage" "IUP-DRAW-GET-IMAGE")
+               ("IupDrawGetSvg" "IUP-DRAW-GET-SVG"))
+        for symbol = (cdr (assoc c-name (ffi:iup-bindings) :test #'string=))
+        do (ok (and symbol (string= lisp-name (symbol-name symbol)))
+               (format nil "~A is ~A" c-name lisp-name)))
+  (ok (eql 0 (symbol-value (ffi-symbol "+IUP-DRAW-RULE-WINDING+"))))
+  (ok (eql 1 (symbol-value (ffi-symbol "+IUP-DRAW-RULE-EVENODD+")))))
+
 (deftest committed-bindings-are-what-the-generator-writes
   (ok (uiop:pathname-equal (system-file "src/bindings.lisp") (gen:bindings-file)))
   (ok (uiop:pathname-equal (system-file "vendor/iup/include/") (gen:include-directory)))
@@ -143,3 +214,21 @@
        (ok (search (quoted "9.9.9") generated) "the header's IUP_VERSION is recorded")
        (ok (not (search (quoted "IupOpen") generated))
            "nothing comes from anywhere but the given directory")))))
+
+(deftest generator-refuses-two-keys-of-one-name
+  (flet ((generate (&rest key-lines)
+           (call-with-include-directory
+            '("#define IUP_VERSION \"9.9.9\"")
+            (lambda (directory)
+              (with-output-to-string (out)
+                (gen:generate-bindings :stream out :include-directory directory)))
+            :key-lines key-lines)))
+    (let ((generated (generate "#define iup_XkeyShift(_c) ((_c) | 0x10000000)"
+                               "#define K_b 'b'" "#define K_B 'B'" "#define K_C 'C'"
+                               "#define K_sB iup_XkeyShift(K_B)")))
+      (loop for (name value) in '(("+k-b+" 98) ("+k-upper-b+" 66) ("+k-c+" 67)
+                                  ("+k-shift-b+" #x10000042) ("+iup-xkey-shift+" #x10000000))
+            do (ok (search (format nil "(cl:defconstant ~A ~D)" name value) generated)
+                   (format nil "~A is ~D" name value))))
+    (ok (signals (generate "#define K_Aa 1" "#define K_AA 2"))
+        "names the rule cannot keep apart stop the generator")))
