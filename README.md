@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.5` |
-| Version | `4.0.0.5`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.6` |
+| Version | `4.0.0.6`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
