@@ -1,0 +1,61 @@
+diff --git a/iup/external/src/win/wdl/canvas.c b/iup/external/src/win/wdl/canvas.c
+index 04ec97e..f3caf93 100644
+--- a/iup/external/src/win/wdl/canvas.c
++++ b/iup/external/src/win/wdl/canvas.c
+@@ -246,6 +246,47 @@ wdBeginPaint(WD_HCANVAS hCanvas)
+     }
+ }
+ 
++static BOOL d2d_canvas_get_image_data_d2d11(d2d_canvas_t* c, BYTE* buffer, UINT width, UINT height);
++
++/* Present() succeeds but shows nothing while the desktop of the window is not
++ * displayed (another desktop, a locked session). The window would keep its old
++ * pixels: put the frame there with GDI, which the bitblt model allows. */
++static void
++d2d_canvas_copy_to_window(d2d_canvas_t* c)
++{
++    DXGI_SWAP_CHAIN_DESC1 desc;
++    BITMAPINFO bmi;
++    BYTE* buffer;
++    HWND hwnd;
++    HDC dc;
++
++    if(FAILED(c->swap_chain->lpVtbl->GetHwnd(c->swap_chain, &hwnd))  ||
++       FAILED(c->swap_chain->lpVtbl->GetDesc1(c->swap_chain, &desc)))
++        return;
++
++    buffer = (BYTE*) malloc((size_t) desc.Width * desc.Height * 4);
++    if(buffer == NULL)
++        return;
++
++    if(d2d_canvas_get_image_data_d2d11(c, buffer, desc.Width, desc.Height)) {
++        memset(&bmi, 0, sizeof(bmi));
++        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
++        bmi.bmiHeader.biWidth = (LONG) desc.Width;
++        bmi.bmiHeader.biHeight = -(LONG) desc.Height;
++        bmi.bmiHeader.biPlanes = 1;
++        bmi.bmiHeader.biBitCount = 32;
++        bmi.bmiHeader.biCompression = BI_RGB;
++
++        dc = GetDC(hwnd);
++        if(dc != NULL) {
++            SetDIBitsToDevice(dc, 0, 0, desc.Width, desc.Height, 0, 0, 0, desc.Height,
++                        buffer, &bmi, DIB_RGB_COLORS);
++            ReleaseDC(hwnd, dc);
++        }
++    }
++    free(buffer);
++}
++
+ BOOL
+ wdEndPaint(WD_HCANVAS hCanvas)
+ {
+@@ -270,6 +311,8 @@ wdEndPaint(WD_HCANVAS hCanvas)
+                 WD_TRACE_HR("wdEndPaint: IDXGISwapChain::Present() failed.");
+                 return FALSE;
+             }
++            if(hr == DXGI_STATUS_OCCLUDED)
++                d2d_canvas_copy_to_window(c);
+         }
+         if(c->type == D2D_CANVASTYPE_PRINTPAGE) {
+             hr = d2d_print_page_add(c);

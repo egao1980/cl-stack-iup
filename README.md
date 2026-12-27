@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.7` |
-| Version | `4.0.0.7`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.8` |
+| Version | `4.0.0.8`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
@@ -56,6 +56,10 @@ The libraries here are an altered IUP: the source is built with the patches in `
   which keeps no check state, so `VALUE` always read `OFF`, `VALUE=OFF` did not move the thumb back and
   every press of the space bar turned the switch on. The switch now keeps its state itself. A double click
   is two changes, and `VALUE=NOTDEF` is `OFF`, as on GTK.
+- `0009-win-canvas-paints-while-not-displayed.patch`: on Windows Direct2D shows nothing while the desktop
+  of the window is not displayed (another desktop, by Microsoft's description also a locked session), and
+  reports success. A canvas, the bar of a split included, kept its old pixels. The finished picture is now
+  copied to the window with GDI in that case.
 
 ## What is built
 
