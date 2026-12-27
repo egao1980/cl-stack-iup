@@ -1,0 +1,14 @@
+diff --git a/iup/external/src/cocoa/iupcocoa_tree.m b/iup/external/src/cocoa/iupcocoa_tree.m
+index a59fe3c..68d9abf 100644
+--- a/iup/external/src/cocoa/iupcocoa_tree.m
++++ b/iup/external/src/cocoa/iupcocoa_tree.m
+@@ -3747,7 +3747,8 @@ static int cocoaTreeSetMarkedAttrib(Ihandle* ih, int item_id, const char* value)
+   if (should_select)
+   {
+     NSIndexSet* index_set = [NSIndexSet indexSetWithIndex:item_row];
+-    [outline_view selectRowIndexes:index_set byExtendingSelection:NO];
++    /* Marks add up when several nodes can be marked. */
++    [outline_view selectRowIndexes:index_set byExtendingSelection:(ih->data->mark_mode == ITREE_MARK_MULTIPLE)];
+   }
+   else
+     [outline_view deselectRow:item_row];

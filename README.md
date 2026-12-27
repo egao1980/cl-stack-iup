@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.5` |
-| Version | `4.0.0.5`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.6` |
+| Version | `4.0.0.6`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
@@ -50,6 +50,8 @@ The libraries here are an altered IUP: the source is built with the patches in `
 - `0006-gtk-tray-connection-of-its-own.patch`: a tray on Linux closed the session bus connection that
   the whole process shares, which libdbus answers with an abort. Each tray now has a connection of its
   own, so a second tray works too, and a tray destroyed in its own callback is freed.
+- `0007-cocoa-tree-marks-add-up.patch`: with `MARKMODE=MULTIPLE` each node marked with `MARKED` on
+  Cocoa took the place of the ones before, so a program could not mark two.
 
 ## What is built
 
