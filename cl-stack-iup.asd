@@ -1,5 +1,5 @@
 (defsystem "cl-stack-iup"
-  :version "4.0.0.4"
+  :version "4.0.0.5"
   :description "IUP 4 natives (Win32, Cocoa, GTK3) built from source and a generated CFFI binding for cl-stack UI backends"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -46,7 +46,8 @@
                (:file "support")
                (:file "library-test")
                (:file "bindings-test")
-               (:file "gui-test"))
+               (:file "gui-test")
+               (:file "tray-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

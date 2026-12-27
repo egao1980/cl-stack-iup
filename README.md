@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.4` |
-| Version | `4.0.0.4`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.5` |
+| Version | `4.0.0.5`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
@@ -47,6 +47,9 @@ The libraries here are an altered IUP: the source is built with the patches in `
 - `0005-gtk-multiline-line-height-of-own-font.patch`: the GTK driver gave a multiline text the line
   height of the theme's font, so one with a larger `FONT` was too low for its `VISIBLELINES`. In the
   theme's own font nothing changes.
+- `0006-gtk-tray-connection-of-its-own.patch`: a tray on Linux closed the session bus connection that
+  the whole process shares, which libdbus answers with an abort. Each tray now has a connection of its
+  own, so a second tray works too, and a tray destroyed in its own callback is freed.
 
 ## What is built
 
@@ -224,3 +227,7 @@ cl-repo test
 
 The GUI tests open IUP and map a dialog, so they need a display: Linux CI runs them under Xvfb. No
 window is shown, but for one on GTK. With no display they fail on `iup-open-error`. They are never skipped.
+
+The tray test runs in a second Lisp under `dbus-run-session`, on a bus of its own and never on yours.
+It is skipped, with the reason, off Linux, on a Lisp other than SBCL, and where `dbus-run-session` or
+`dbus-send` is missing.
