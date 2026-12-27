@@ -181,6 +181,33 @@
                   "mapped, focused, still not shown"))
          (ffi:iup-destroy dialog))))))
 
+(deftest tree-marks-add-up-in-multiple-mode
+  ;; On Cocoa each new mark took the place of the ones before. patches/0007.
+  (call-in-iup
+   (lambda ()
+     (let* ((tree (create "tree"))
+            (dialog (create "dialog" "TITLE" "cl-stack-iup test")))
+       (flet ((marks ()
+                (loop for id below 4
+                      when (equal "YES" (ffi:iup-get-attribute tree (format nil "MARKED~D" id)))
+                        collect id)))
+         (unwind-protect
+              (progn
+                (ffi:iup-append dialog tree)
+                (ok (eql 0 (ffi:iup-map dialog)))
+                (set-attributes tree "ADDBRANCH-1" "root" "ADDLEAF0" "a" "ADDLEAF1" "b" "ADDLEAF2" "c"
+                                "STATE0" "EXPANDED" "MARKMODE" "MULTIPLE")
+                (dotimes (id 4)
+                  (set-attributes tree (format nil "MARKED~D" id) "NO"))
+                (ok (null (marks)))
+                (set-attributes tree "MARKED3" "YES" "MARKED1" "YES")
+                (ok (equal '(1 3) (marks)) "both stay marked")
+                (set-attributes tree "MARKED3" "NO")
+                (ok (equal '(1) (marks)))
+                (set-attributes tree "MARKMODE" "SINGLE" "MARKED2" "YES")
+                (ok (equal '(2) (marks)) "in single mode a new mark takes the old one's place"))
+           (ffi:iup-destroy dialog)))))))
+
 (deftest array-constructor-takes-a-handle-array
   (call-in-iup
    (lambda ()
