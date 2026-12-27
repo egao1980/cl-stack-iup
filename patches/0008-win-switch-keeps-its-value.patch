@@ -1,0 +1,79 @@
+diff --git a/iup/external/src/win/iupwin_toggle.c b/iup/external/src/win/iupwin_toggle.c
+index 7a33973..2e603aa 100644
+--- a/iup/external/src/win/iupwin_toggle.c
++++ b/iup/external/src/win/iupwin_toggle.c
+@@ -238,7 +238,12 @@ IUP_SDK_API void iupdrvToggleAddCheckBox(Ihandle* ih, int* x, int* y, const char
+ 
+ static int winToggleGetCheck(Ihandle* ih)
+ {
+-  if (ih->data->type==IUP_TOGGLE_IMAGE && !iupwin_comctl32ver6 && ih->data->flat)
++  IupWinSwitchData* switch_data = (IupWinSwitchData*)iupAttribGet(ih, "_IUPWIN_SWITCHDATA");
++
++  /* an owner-drawn button has no check state of its own */
++  if (switch_data)
++    return switch_data->checked_state;
++  else if (ih->data->type==IUP_TOGGLE_IMAGE && !iupwin_comctl32ver6 && ih->data->flat)
+     return iupAttribGet(ih, "_IUPWIN_TOGGLE_CHECK")!=NULL? BST_CHECKED: 0;
+   else
+     return (int)SendMessage(ih->handle, BM_GETCHECK, 0, 0L);
+@@ -246,7 +251,11 @@ static int winToggleGetCheck(Ihandle* ih)
+ 
+ static void winToggleSetCheck(Ihandle* ih, int check)
+ {
+-  if (ih->data->type==IUP_TOGGLE_IMAGE && !iupwin_comctl32ver6 && ih->data->flat)
++  IupWinSwitchData* switch_data = (IupWinSwitchData*)iupAttribGet(ih, "_IUPWIN_SWITCHDATA");
++
++  if (switch_data)
++    switch_data->checked_state = check;
++  else if (ih->data->type==IUP_TOGGLE_IMAGE && !iupwin_comctl32ver6 && ih->data->flat)
+   {
+     if (check == BST_CHECKED)
+       iupAttribSet(ih, "_IUPWIN_TOGGLE_CHECK", "1");
+@@ -636,6 +645,8 @@ static int winToggleSetValueAttrib(Ihandle* ih, const char* value)
+       else
+         check = BST_CHECKED;
+     }
++    else if (check == BST_INDETERMINATE)
++      check = BST_UNCHECKED; /* a switch has two states */
+ 
+     winToggleSetCheck(ih, check);
+ 
+@@ -905,12 +916,10 @@ static int winToggleSwitchMsgProc(Ihandle* ih, UINT msg, WPARAM wp, LPARAM lp, L
+ 
+     {
+       IFni cb;
+-      int check = switch_data->checked_state;
++      int check = winToggleGetCheck(ih);
+       int new_check = (check == BST_CHECKED) ? BST_UNCHECKED : BST_CHECKED;
+ 
+-      switch_data->checked_state = new_check;
+-
+-      SendMessage(ih->handle, BM_SETCHECK, new_check, 0L);
++      winToggleSetCheck(ih, new_check);
+ 
+       if (switch_data)
+         winSwitchStartAnimation(ih, switch_data, new_check);
+@@ -958,6 +967,9 @@ static int winToggleWmCommand(Ihandle* ih, WPARAM wp, LPARAM lp)
+   case BN_DOUBLECLICKED:
+     if (iupAttribGetBoolean(ih, "IGNOREDOUBLECLICK"))
+       return 0;
++    /* the button up that follows changes the switch */
++    if (iupAttribGet(ih, "_IUPWIN_SWITCHDATA"))
++      return 0;
+     /* continue */
+   case BN_CLICKED:
+     {
+@@ -1121,13 +1133,11 @@ static int winToggleMapMethod(Ihandle* ih)
+     if (value && (iupStrEqualNoCase(value, "ON") || iupStrEqualNoCase(value, "YES") || iupStrEqual(value, "1")))
+     {
+       switch_data->thumb_position = 1.0;
+-      switch_data->checked_state = BST_CHECKED;
+       winToggleSetCheck(ih, BST_CHECKED);
+     }
+     else
+     {
+       switch_data->thumb_position = 0.0;
+-      switch_data->checked_state = BST_UNCHECKED;
+       winToggleSetCheck(ih, BST_UNCHECKED);
+     }
+ 
