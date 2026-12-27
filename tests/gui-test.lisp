@@ -282,6 +282,43 @@
                   (ffi:iup-destroy image))))
          (ffi:iup-destroy dialog))))))
 
+(defun window-pixel (handle x y)
+  "The (R G B) that the window of HANDLE holds at X, Y, or NIL (Windows)."
+  (flet ((call (name) (cffi:foreign-symbol-pointer name)))
+    (let* ((window (iup:iup-attribute-pointer handle "WID"))
+           (dc (cffi:foreign-funcall-pointer (call "GetDC") () :pointer window :pointer))
+           (color (cffi:foreign-funcall-pointer (call "GetPixel") ()
+                                                :pointer dc :int x :int y :uint32)))
+      (cffi:foreign-funcall-pointer (call "ReleaseDC") () :pointer window :pointer dc :int)
+      (unless (= color #xFFFFFFFF)
+        (loop for shift in '(0 -8 -16) collect (logand #xFF (ash color shift)))))))
+
+(deftest canvas-paints-its-window
+  ;; Direct2D presents nothing on a desktop that is not displayed (patches/0009).
+  (if (not (equal "windows-amd64" (iup:iup-platform)))
+      (skip "reads the pixels of a Win32 window")
+      (call-in-iup
+       (lambda ()
+         (cffi:load-foreign-library "user32.dll")
+         (cffi:load-foreign-library "gdi32.dll")
+         (let* ((canvas (create "separator" "STYLE" "FILL" "RASTERSIZE" "100x40" "COLOR" "200 30 40"))
+                (box (create "vbox"))
+                (dialog (create "dialog" "RASTERSIZE" "200x120" "SHOWNOACTIVATE" "YES")))
+           (ffi:iup-append box canvas)
+           (ffi:iup-append dialog box)
+           (unwind-protect
+                (flet ((painted (color)
+                         (loop repeat 50
+                               do (ffi:iup-flush)
+                               thereis (equal color (window-pixel canvas 10 10))
+                               do (sleep 0.02))))
+                  (ffi:iup-show dialog)
+                  (ok (painted '(200 30 40)) "the first paint is in the window")
+                  (set-attributes canvas "COLOR" "20 120 60")
+                  (ffi:iup-update canvas)
+                  (ok (painted '(20 120 60)) "and the next one"))
+             (ffi:iup-destroy dialog)))))))
+
 (deftest-parametrize multiline-text-is-as-high-as-its-own-font
     ((font) ("Helvetica, 10") ("Helvetica, 24") ("Courier, 10") ("Courier, 30"))
   (call-in-iup
