@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.6` |
-| Version | `4.0.0.6`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.7` |
+| Version | `4.0.0.7`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
@@ -52,6 +52,10 @@ The libraries here are an altered IUP: the source is built with the patches in `
   own, so a second tray works too, and a tray destroyed in its own callback is freed.
 - `0007-cocoa-tree-marks-add-up.patch`: with `MARKMODE=MULTIPLE` each node marked with `MARKED` on
   Cocoa took the place of the ones before, so a program could not mark two.
+- `0008-win-switch-keeps-its-value.patch`: on Windows a toggle with `SWITCH=YES` is an owner-drawn button,
+  which keeps no check state, so `VALUE` always read `OFF`, `VALUE=OFF` did not move the thumb back and
+  every press of the space bar turned the switch on. The switch now keeps its state itself. A double click
+  is two changes, and `VALUE=NOTDEF` is `OFF`, as on GTK.
 
 ## What is built
 
@@ -229,6 +233,8 @@ cl-repo test
 
 The GUI tests open IUP and map a dialog, so they need a display: Linux CI runs them under Xvfb. No
 window is shown, but for one on GTK. With no display they fail on `iup-open-error`. They are never skipped.
+
+The tests of the Win32 switch are skipped on the other platforms.
 
 The tray test runs in a second Lisp under `dbus-run-session`, on a bus of its own and never on yours.
 It is skipped, with the reason, off Linux, on a Lisp other than SBCL, and where `dbus-run-session` or
