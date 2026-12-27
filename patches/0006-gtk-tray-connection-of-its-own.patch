@@ -1,0 +1,121 @@
+diff --git a/iup/external/src/unix/iupunix_sni.c b/iup/external/src/unix/iupunix_sni.c
+index b61e3f6..0f92e55 100644
+--- a/iup/external/src/unix/iupunix_sni.c
++++ b/iup/external/src/unix/iupunix_sni.c
+@@ -1320,6 +1320,26 @@ static void sniReacquireBusName(IupUnixSNI* sni)
+  * Timer callback for DBus dispatch
+  ****************************************************************************/
+ 
++static void sniFree(IupUnixSNI* sni)
++{
++  if (sni->connection)
++  {
++    dbus_connection_close(sni->connection);
++    dbus_connection_unref(sni->connection);
++  }
++
++  if (sni->icon_pixels)
++    free(sni->icon_pixels);
++
++  if (sni->bus_name)
++    free(sni->bus_name);
++
++  if (sni->tooltip)
++    free(sni->tooltip);
++
++  free(sni);
++}
++
+ static int sniTimerCallback(Ihandle* timer)
+ {
+   IupUnixSNI* sni = (IupUnixSNI*)IupGetAttribute(timer, "_IUPUNIX_SNI");
+@@ -1352,6 +1372,10 @@ static int sniTimerCallback(Ihandle* timer)
+ 
+   sni->ref_count--;
+ 
++  /* destroyed by one of its own callbacks */
++  if (sni->cleanup_in_progress && sni->ref_count == 0)
++    sniFree(sni);
++
+   return IUP_DEFAULT;
+ }
+ 
+@@ -1405,6 +1429,11 @@ static int sniCreate(Ihandle* ih)
+   if (!sniInit())
+     return 0;
+ 
++#ifdef IUPDBUS_USE_DLOPEN
++  if (!dbus_bus_get_private || !dbus_connection_set_exit_on_disconnect)
++    return 0;
++#endif
++
+   dbus_error_init(&error);
+ 
+   sni = (IupUnixSNI*)calloc(1, sizeof(IupUnixSNI));
+@@ -1416,7 +1445,9 @@ static int sniCreate(Ihandle* ih)
+   sni->next_menu_id = 1;
+   sni->menu_item_count = 0;
+ 
+-  sni->connection = dbus_bus_get(DBUS_BUS_SESSION, &error);
++  /* a connection of its own: every item has the same object path,
++     and a shared connection must not be closed */
++  sni->connection = dbus_bus_get_private(DBUS_BUS_SESSION, &error);
+   if (dbus_error_is_set(&error))
+   {
+     dbus_error_free(&error);
+@@ -1424,6 +1455,8 @@ static int sniCreate(Ihandle* ih)
+     return 0;
+   }
+ 
++  dbus_connection_set_exit_on_disconnect(sni->connection, FALSE);
++
+   sni->bus_name = (char*)malloc(64);
+   snprintf(sni->bus_name, 64, "org.kde.StatusNotifierItem-%u-%u", getpid(), counter++);
+ 
+@@ -1433,18 +1466,14 @@ static int sniCreate(Ihandle* ih)
+   {
+     if (dbus_error_is_set(&error))
+       dbus_error_free(&error);
+-    dbus_connection_unref(sni->connection);
+-    free(sni->bus_name);
+-    free(sni);
++    sniFree(sni);
+     return 0;
+   }
+ 
+   if (!dbus_connection_register_object_path(sni->connection, SNI_ITEM_OBJECT_PATH, &sni_vtable, sni))
+   {
+     dbus_bus_release_name(sni->connection, sni->bus_name, NULL);
+-    dbus_connection_unref(sni->connection);
+-    free(sni->bus_name);
+-    free(sni);
++    sniFree(sni);
+     return 0;
+   }
+ 
+@@ -1492,24 +1521,7 @@ static void sniDestroy(Ihandle* ih)
+     }
+ 
+     if (sni->ref_count == 0)
+-    {
+-      if (sni->connection)
+-      {
+-        dbus_connection_close(sni->connection);
+-        dbus_connection_unref(sni->connection);
+-      }
+-
+-      if (sni->icon_pixels)
+-        free(sni->icon_pixels);
+-
+-      if (sni->bus_name)
+-        free(sni->bus_name);
+-
+-      if (sni->tooltip)
+-        free(sni->tooltip);
+-
+-      free(sni);
+-    }
++      sniFree(sni);
+   }
+ }
+ 
