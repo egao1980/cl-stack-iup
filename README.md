@@ -9,8 +9,8 @@ Applications do not call it: they use `ui-protocol`. It is for people who write 
 | | |
 |--|--|
 | ASDF | `cl-stack-iup` (and `cl-stack-iup/generator`, a development tool) |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.3` |
-| Version | `4.0.0.3`: IUP 4.0.0 plus the package revision |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-iup:4.0.0.4` |
+| Version | `4.0.0.4`: IUP 4.0.0 plus the package revision |
 | Tracks | [egao1980/cl-stack#1097](https://github.com/egao1980/cl-stack/issues/1097) |
 
 ## Licence and source
@@ -44,6 +44,9 @@ The libraries here are an altered IUP: the source is built with the patches in `
 - `0004-cocoa-tabs-remap-stale-containers.patch`: the Cocoa tabs kept each page's pointer to its
   container after an unmap had released it, so tabs with two pages or more faulted when they were
   mapped again, as when they move to another parent.
+- `0005-gtk-multiline-line-height-of-own-font.patch`: the GTK driver gave a multiline text the line
+  height of the theme's font, so one with a larger `FONT` was too low for its `VISIBLELINES`. In the
+  theme's own font nothing changes.
 
 ## What is built
 
@@ -76,9 +79,10 @@ the platform, the overlay and the files tried. Its restarts are `use-value` (a l
 ## Two packages
 
 - `cl-stack-iup.ffi` is generated (`src/bindings.lisp`) and never edited by hand. It has one function
-  per fixed-arity `IUP_API` prototype of `iup.h` (225 of 247), one constant per integer macro and
-  anonymous enum member (`+iup-close+`, `+iupaf-readonly+`), `(iup-bindings)` (an alist of C name and
-  symbol in header order) and `(iup-header-version)`.
+  per fixed-arity `IUP_API` prototype of `iup.h` (225 of 247) and `iupdraw.h` (all 65), one constant
+  per integer macro, key code of `iupkey.h` and anonymous enum member (`+iup-close+`, `+k-esc+`,
+  `+iupaf-readonly+`), `(iup-bindings)` (an alist of C name and symbol in header order) and
+  `(iup-header-version)`.
   - Names: `IupSetStrAttribute` is `iup-set-str-attribute`, `IupSetRGBId2` is `iup-set-rgb-id2`,
     `IupVboxv` is `iup-vboxv`.
   - C variadic functions (`IupVbox`, `IupSetfAttribute`, 22 in all) are not bound. Use the array
@@ -117,6 +121,59 @@ One image holds one IUP library: asking for a second, different file is an error
 ;; => "Hello"
 ```
 
+## Key codes
+
+The 490 `K_*` codes of `iupkey.h` are constants. The Lisp reader folds case and C does not, so the
+names follow one rule:
+
+| C | Lisp | |
+|---|------|--|
+| `K_a`, `K_F5`, `K_ESC`, `K_KP_0` | `+k-a+`, `+k-f5+`, `+k-esc+`, `+k-kp-0+` | the same name, `_` as `-` |
+| `K_A`, `K_Ccedilla` | `+k-upper-a+`, `+k-upper-ccedilla+` | the upper-case one of two names that differ only in the case of their first letter |
+| `K_sHOME`, `K_cA`, `K_mF4`, `K_yQ` | `+k-shift-home+`, `+k-ctrl-a+`, `+k-alt-f4+`, `+k-sys-q+` | the modifier (s, c, m, y) as a word: Sys is the Windows or Command key |
+
+Why: nothing needs `|...|`, the common names stay short, and spelling the modifier out keeps `K_cR`
+(Ctrl+R, `+k-ctrl-r+`) apart from `K_CR` (Return, `+k-cr+`). The generator stops when a new header has
+two names that the rule cannot keep apart.
+
+`+iup-xkey-shift+`, `+iup-xkey-ctrl+`, `+iup-xkey-alt+` and `+iup-xkey-sys+` are the bits of the
+`iup_Xkey*` macros, and `+iup-xkey-base+` is the mask of the key without them:
+`(logior +iup-xkey-ctrl+ +k-f5+)`, `(logtest +iup-xkey-alt+ code)`, `(logand +iup-xkey-base+ code)`.
+The values are what a `K_ANY` callback gets in an `:int` parameter, so a code with Sys is negative.
+
+## Drawing on a canvas
+
+`iup-draw-*` draw on an IUP `canvas` (or `backgroundbox`). Draw in the canvas's `ACTION` callback,
+between `iup-draw-begin` and `iup-draw-end`; `iup-update` asks for a new `ACTION`. The style is set with
+attributes of the canvas:
+
+| Attribute | Is |
+|-----------|----|
+| `DRAWCOLOR` | `"r g b"` or `"r g b a"` |
+| `DRAWSTYLE` | `FILL`, `STROKE`, `STROKE_DASH`, ... |
+| `DRAWLINEWIDTH` | pixels |
+| `DRAWFONT` | the font of `iup-draw-text`, else the canvas's `FONT` |
+| `DRAWTEXTALIGNMENT`, `DRAWTEXTWRAP`, `DRAWTEXTELLIPSIS`, `DRAWTEXTCLIP` | text in a box |
+| `DRAWDRIVER` | what draws, read only: `D2D`, `GDI+`, `CAIRO`, `COCOA` |
+
+```lisp
+(cffi:defcallback paint :int ((canvas :pointer))
+  (cl-stack-iup:with-iup-float-traps
+    (iup-draw-begin canvas)
+    (iup-set-str-attribute canvas "DRAWSTYLE" "FILL")
+    (iup-set-str-attribute canvas "DRAWCOLOR" "200 30 40")
+    (iup-draw-rectangle canvas 10 10 60 40)
+    (iup-draw-end canvas))
+  +iup-default+)
+(iup-set-callback canvas "ACTION" (cffi:callback paint))
+```
+
+- `iup-draw-get-image`, before `iup-draw-end`, gives the picture as an `IupImageRGBA` that the caller
+  destroys: `(iup-attribute-pointer image "WID")` points at its R, G, B, A bytes, `WIDTH` and `HEIGHT`
+  are attributes. It is a null pointer when there is none.
+- The tests draw on a canvas of a dialog that was mapped and never shown. Win32 can do that. On GTK
+  a canvas has no size (it is 1x1) until its window is shown.
+
 ## Threading
 
 - IUP belongs to one thread: the one that calls `open-iup`. Every other call comes from that thread,
@@ -147,7 +204,7 @@ checkout is not that commit or its `VERSION` is not `IUP_VERSION`.
 
 ## Re-run the generator
 
-After a pin change, replace the headers under `vendor/iup/include/` (unmodified, with `COPYRIGHT` and
+The generator reads `iup.h`, `iupkey.h` and `iupdraw.h`. After a pin change, replace the headers under `vendor/iup/include/` (unmodified, with `COPYRIGHT` and
 `ORIGIN`), then:
 
 ```lisp
@@ -156,8 +213,8 @@ After a pin change, replace the headers under `vendor/iup/include/` (unmodified,
 ```
 
 Commit the headers and `src/bindings.lisp` together. A test fails when the committed file is not the
-generator's output. The generator reads `iup.h` only, needs no compiler and no network, and skips a
-prototype only when it has `...` in its parameters.
+generator's output. The generator needs no compiler and no network, and skips a prototype only when it
+has `...` in its parameters. The build scripts fail when the library lacks a function the headers declare.
 
 ## Tests
 
@@ -165,5 +222,5 @@ prototype only when it has `...` in its parameters.
 cl-repo test
 ```
 
-The GUI tests open IUP and map (never show) a dialog, so they need a display: Linux CI runs them
-under Xvfb. With no display they fail on `iup-open-error`. They are never skipped.
+The GUI tests open IUP and map a dialog, so they need a display: Linux CI runs them under Xvfb. No
+window is shown, but for one on GTK. With no display they fail on `iup-open-error`. They are never skipped.

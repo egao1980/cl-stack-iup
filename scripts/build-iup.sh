@@ -42,6 +42,20 @@ CHECKOUT="$WORK/iup-go"
 BUILD="$WORK/iup-${IUP_VERSION}-${os}-${arch}"
 SRC="$CHECKOUT/$IUP_SOURCE_PATH"
 
+# Every function the vendored headers declare must be in $symbols (nm output),
+# each name after the prefix $1.
+check_exports() {
+  local name missing=""
+  while read -r name; do
+    grep -q "$1$name\$" <<<"$symbols" || missing+=" $name"
+  done < <(sed -nE 's/^IUP_API .*[ *](Iup[A-Za-z0-9]+) *\(.*/\1/p' \
+             "$ROOT/vendor/iup/include/iup.h" "$ROOT/vendor/iup/include/iupdraw.h")
+  if [[ -n "$missing" ]]; then
+    echo "$staged does not export$missing" >&2
+    exit 1
+  fi
+}
+
 mkdir -p "$WORK" "$OUT"
 
 # Fetch: one commit, sparse to iup/external, blobs on demand. Nothing of
@@ -134,10 +148,7 @@ if [[ "$os" == "linux" ]]; then
   # fails with a broken pipe when grep leaves at the first match.
   if command -v nm >/dev/null; then
     symbols="$(nm -D --defined-only "$OUT/$staged")"
-    if ! grep -q ' IupVersion$' <<<"$symbols"; then
-      echo "$staged does not export IupVersion" >&2
-      exit 1
-    fi
+    check_exports ' '
   fi
 else
   if command -v install_name_tool >/dev/null; then
@@ -149,10 +160,7 @@ else
   fi
   if command -v nm >/dev/null; then
     symbols="$(nm -gU "$OUT/$staged")"
-    if ! grep -q ' _IupVersion$' <<<"$symbols"; then
-      echo "$staged does not export IupVersion" >&2
-      exit 1
-    fi
+    check_exports ' _'
   fi
 fi
 

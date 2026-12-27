@@ -32,20 +32,30 @@
   (and (>= (length string) (length prefix))
        (string= prefix string :end2 (length prefix))))
 
-(defun header-prototypes ()
-  "Every IUP_API prototype of the vendored iup.h as (C-NAME . VARIADIC-P), in header order."
-  (loop for line in (header-lines "iup.h")
+(defparameter *function-headers* '("iup.h" "iupdraw.h")
+  "The vendored headers that declare functions, in the generator's order.")
+
+(defun header-prototypes (&optional (headers *function-headers*))
+  "Every IUP_API prototype of the vendored HEADERS as (C-NAME . VARIADIC-P), in header order."
+  (loop for line in (mapcan #'header-lines (copy-list headers))
         when (prefix-p "IUP_API " line)
           collect (let* ((paren (position #\( line))
                          (before (position-if-not #'c-name-char-p line :end paren :from-end t)))
                     (cons (subseq line (1+ before) paren)
                           (and (search "..." line) t)))))
 
-(defun variadic-c-names ()
-  (loop for (name . variadic-p) in (header-prototypes) when variadic-p collect name))
+(defun variadic-c-names (&optional (headers *function-headers*))
+  (mapcar #'car (remove-if-not #'cdr (header-prototypes headers))))
 
-(defun fixed-c-names ()
-  (loop for (name . variadic-p) in (header-prototypes) unless variadic-p collect name))
+(defun fixed-c-names (&optional (headers *function-headers*))
+  (mapcar #'car (remove-if #'cdr (header-prototypes headers))))
+
+(defun key-c-names ()
+  "The K_* names the vendored iupkey.h defines, in header order."
+  (loop for line in (header-lines "iupkey.h")
+        for words = (remove "" (uiop:split-string line) :test #'string=)
+        when (and (equal "#define" (first words)) (prefix-p "K_" (second words)))
+          collect (second words)))
 
 (defun header-version ()
   "The string of #define IUP_VERSION in the vendored iup.h."
@@ -72,18 +82,23 @@
     (unwind-protect (funcall function directory)
       (uiop:delete-empty-directory directory))))
 
-(defun call-with-include-directory (lines function)
-  "Call FUNCTION with a new directory that holds an iup.h made of LINES."
+(defun call-with-include-directory (lines function &key key-lines draw-lines)
+  "Call FUNCTION with a new directory that holds an iup.h made of LINES, and an
+iupkey.h of KEY-LINES and an iupdraw.h of DRAW-LINES when there are any."
   (let* ((directory (fresh-directory "cl-stack-iup-include"))
-         (header (merge-pathnames "iup.h" directory)))
+         (headers (loop for (name . text) in (list (cons "iup.h" lines)
+                                                   (cons "iupkey.h" key-lines)
+                                                   (cons "iupdraw.h" draw-lines))
+                        when text collect (cons (merge-pathnames name directory) text))))
     (unwind-protect
          (progn
-           (with-open-file (out header :direction :output :external-format :utf-8)
-             (dolist (line lines)
-               (write-string line out)
-               (write-char #\Newline out)))
+           (loop for (header . text) in headers
+                 do (with-open-file (out header :direction :output :external-format :utf-8)
+                      (dolist (line text)
+                        (write-string line out)
+                        (write-char #\Newline out))))
            (funcall function directory))
-      (uiop:delete-file-if-exists header)
+      (loop for (header) in headers do (uiop:delete-file-if-exists header))
       (uiop:delete-empty-directory directory))))
 
 (defun overlay-directories ()
@@ -112,6 +127,16 @@ With no display OPEN-IUP signals IUP-OPEN-ERROR and the test fails: never a skip
 
 (defun create (class &rest names-and-values)
   (apply #'set-attributes (ffi:iup-create class) names-and-values))
+
+(defun size-attribute (handle name)
+  "The two numbers of an attribute such as NATURALSIZE (\"120x80\"), as a list."
+  (mapcar #'parse-integer (uiop:split-string (ffi:iup-get-attribute handle name) :separator "x")))
+
+(defun image-pixel (image x y)
+  "The (R G B) of an RGBA IupImage at X, Y."
+  (let ((data (iup:iup-attribute-pointer image "WID"))
+        (start (* 4 (+ x (* y (ffi:iup-get-int image "WIDTH"))))))
+    (loop for offset below 3 collect (cffi:mem-aref data :unsigned-char (+ start offset)))))
 
 ;;; --- callbacks ---
 

@@ -202,6 +202,78 @@
                   "call-with-handle-array returns the function's values"))
          (ffi:iup-destroy box))))))
 
+(deftest canvas-draws-and-is-read-back
+  (call-in-iup
+   (lambda ()
+     (let* ((canvas (create "canvas" "RASTERSIZE" "120x80" "BORDER" "NO" "SCROLLBAR" "NO"))
+            (dialog (create "dialog")))
+       (ffi:iup-append dialog canvas)
+       (unwind-protect
+            (progn
+              (ok (eql 0 (ffi:iup-map dialog)))
+              ;; GTK gives a widget its size when its window is shown: a canvas that
+              ;; was only mapped is 1x1 there. Win32 and Cocoa need no window on screen.
+              (when (equal "GTK" (expected-driver))
+                (ffi:iup-show dialog)
+                (loop repeat 100
+                      until (equal '(120 80) (size-attribute canvas "DRAWSIZE"))
+                      do (ffi:iup-flush)
+                         (sleep 0.02)))
+              (ffi:iup-draw-begin canvas)
+              (cffi:with-foreign-objects ((width :int) (height :int) (ascent :int) (descent :int)
+                                          (line :int))
+                (ffi:iup-draw-get-size canvas width height)
+                (ok (and (<= 120 (cffi:mem-ref width :int)) (<= 80 (cffi:mem-ref height :int)))
+                    "the canvas has its size")
+                (set-attributes canvas "DRAWSTYLE" "FILL" "DRAWCOLOR" "255 255 255")
+                (ffi:iup-draw-rectangle canvas 0 0 119 79)
+                (set-attributes canvas "DRAWCOLOR" "200 30 40")
+                (ffi:iup-draw-rectangle canvas 10 10 60 40)
+                (ffi:iup-draw-get-text-size canvas "Wide text" -1 width height)
+                (let ((wide (cffi:mem-ref width :int)))
+                  (ok (and (plusp wide) (plusp (cffi:mem-ref height :int))) "text has a size")
+                  (ffi:iup-draw-get-text-size canvas "W" -1 width height)
+                  (ok (< 0 (cffi:mem-ref width :int) wide)))
+                (ffi:iup-draw-get-text-metrics canvas ascent descent line)
+                (ok (plusp (cffi:mem-ref ascent :int)))
+                (ok (<= (cffi:mem-ref ascent :int) (cffi:mem-ref line :int)))
+                (set-attributes canvas "DRAWCOLOR" "0 0 0")
+                (ffi:iup-draw-text canvas "MMM" -1 10 50 0 0))
+              (let ((image (ffi:iup-draw-get-image canvas)))
+                (ffi:iup-draw-end canvas)
+                (ok (not (cffi:null-pointer-p image)) "IupDrawGetImage gives a picture")
+                (unwind-protect
+                     (progn
+                       (ok (equal '(200 30 40) (image-pixel image 30 25)) "the rectangle")
+                       (ok (equal '(255 255 255) (image-pixel image 100 25)) "beside it")
+                       (ok (loop for x from 10 below 60
+                                 thereis (loop for y from 50 below 78
+                                               thereis (> 128 (first (image-pixel image x y)))))
+                           "the text left dark pixels"))
+                  (ffi:iup-destroy image))))
+         (ffi:iup-destroy dialog))))))
+
+(deftest-parametrize multiline-text-is-as-high-as-its-own-font
+    ((font) ("Helvetica, 10") ("Helvetica, 24") ("Courier, 10") ("Courier, 30"))
+  (call-in-iup
+   (lambda ()
+     (let* ((five (create "multiline" "FONT" font "VISIBLELINES" "5"))
+            (ten (create "multiline" "FONT" font "VISIBLELINES" "10"))
+            (box (create "vbox"))
+            (dialog (create "dialog")))
+       (ffi:iup-append box five)
+       (ffi:iup-append box ten)
+       (ffi:iup-append dialog box)
+       (unwind-protect
+            (progn
+              (ffi:iup-map dialog)
+              (let ((line (second (size-attribute five "CHARSIZE")))
+                    (added (- (second (size-attribute ten "NATURALSIZE"))
+                              (second (size-attribute five "NATURALSIZE")))))
+                (ok (<= (abs (- added (* 5 line))) 5)
+                    (format nil "~A: 5 more lines of ~D pixels add ~D" font line added))))
+         (ffi:iup-destroy dialog))))))
+
 (deftest callback-is-called-with-its-handle
   (call-in-iup
    (lambda ()

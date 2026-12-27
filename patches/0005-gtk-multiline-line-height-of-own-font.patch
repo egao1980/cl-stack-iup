@@ -1,0 +1,90 @@
+diff --git a/iup/external/src/gtk/iupgtk_text.c b/iup/external/src/gtk/iupgtk_text.c
+index f902c64..25aca2a 100644
+--- a/iup/external/src/gtk/iupgtk_text.c
++++ b/iup/external/src/gtk/iupgtk_text.c
+@@ -81,7 +81,6 @@ IUP_SDK_API void iupdrvTextAddSpin(Ihandle* ih, int* w, int h)
+   *w += spin_arrow_width;
+ }
+ 
+-static int iupgtk_multiline_line_height = -1;
+ static int iupgtk_multiline_border_height = -1;
+ static int iupgtk_multiline_border_width = -1;
+ static int iupgtk_entry_border_x = -1;
+@@ -173,9 +172,6 @@ static void iupgtkTextMeasureMultilineMetrics(void)
+   if (iupgtk_multiline_border_height < 0)
+   {
+     GtkWidget* temp_window, *temp_sw, *temp_tv;
+-    PangoContext* context;
+-    PangoLayout* layout;
+-    int layout_1line_h, layout_2line_h;
+     int sw_h, tv_h;
+ 
+     temp_window = gtk_offscreen_window_new();
+@@ -188,19 +184,6 @@ static void iupgtkTextMeasureMultilineMetrics(void)
+ 
+     gtk_widget_show_all(temp_window);
+ 
+-    context = gtk_widget_get_pango_context(temp_tv);
+-    layout = pango_layout_new(context);
+-
+-    pango_layout_set_text(layout, "X", -1);
+-    pango_layout_get_pixel_size(layout, NULL, &layout_1line_h);
+-
+-    pango_layout_set_text(layout, "X\nX", -1);
+-    pango_layout_get_pixel_size(layout, NULL, &layout_2line_h);
+-
+-    iupgtk_multiline_line_height = layout_2line_h - layout_1line_h;
+-    if (iupgtk_multiline_line_height <= 0)
+-      iupgtk_multiline_line_height = 16;
+-
+ #if GTK_CHECK_VERSION(3, 0, 0)
+     {
+       GtkStyleContext* sw_ctx = gtk_widget_get_style_context(temp_sw);
+@@ -233,11 +216,37 @@ static void iupgtkTextMeasureMultilineMetrics(void)
+     if (iupgtk_multiline_border_width < 0)
+       iupgtk_multiline_border_width = 2;
+ 
+-    g_object_unref(layout);
+     gtk_widget_destroy(temp_window);
+   }
+ }
+ 
++/* The height a GtkTextView gives a line in the font of the control,
++   not in the font of the theme. */
++static int iupgtkTextMultilineLineHeight(Ihandle* ih)
++{
++  PangoLayout* font_layout = (PangoLayout*)iupgtkGetPangoLayoutAttrib(ih);
++  PangoLayout* layout;
++  int layout_1line_h, layout_2line_h;
++
++  if (!font_layout)
++    return 16;
++
++  layout = pango_layout_new(pango_layout_get_context(font_layout));
++  pango_layout_set_font_description(layout, pango_layout_get_font_description(font_layout));
++
++  pango_layout_set_text(layout, "X", -1);
++  pango_layout_get_pixel_size(layout, NULL, &layout_1line_h);
++
++  pango_layout_set_text(layout, "X\nX", -1);
++  pango_layout_get_pixel_size(layout, NULL, &layout_2line_h);
++
++  g_object_unref(layout);
++
++  if (layout_2line_h <= layout_1line_h)
++    return 16;
++  return layout_2line_h - layout_1line_h;
++}
++
+ IUP_SDK_API void iupdrvTextAddBorders(Ihandle* ih, int* w, int* h)
+ {
+   /* Used also by IupCalendar in GTK */
+@@ -282,7 +291,7 @@ IUP_SDK_API void iupdrvTextAddBorders(Ihandle* ih, int* w, int* h)
+       iupdrvFontGetCharSize(ih, NULL, &char_height);
+ 
+       int iup_content_h = char_height * visiblelines;
+-      int gtk_content_h = iupgtk_multiline_line_height * visiblelines;
++      int gtk_content_h = iupgtkTextMultilineLineHeight(ih) * visiblelines;
+       int line_diff = iup_content_h - gtk_content_h;
+ 
+       (*h) += iupgtk_multiline_border_height;
